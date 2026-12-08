@@ -1,12 +1,26 @@
 #!/usr/bin/env bash
-# Run on Ubuntu or Ubuntu WSL with: bash download_bionic_arm64.sh
+# Download Bionic ARM64 packages in the container or on an Ubuntu host.
 set -euo pipefail
 
-output_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/downloads/ubuntu-18.04/arm64
+if (( $# == 0 )); then
+    set -- libboost-all-dev libconsole-bridge-dev libopencv-dev
+fi
+
+for package in "$@"; do
+    if [[ ! $package =~ ^[a-z0-9][a-z0-9+.-]+(=[0-9][a-zA-Z0-9.+:~-]*)?$ ]]; then
+        printf 'Invalid package specification: %s\n' "$package" >&2
+        exit 2
+    fi
+done
+
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+output_dir="${DEB_DOWNLOAD_ROOT:-$script_dir/downloads}/ubuntu-18.04/arm64"
 mkdir -p -- "$output_dir"
 
 apt_root=$(mktemp -d)
 trap 'rm -rf -- "$apt_root"' EXIT
+# Let the APT download user traverse this directory when Docker runs as root.
+chmod 0755 "$apt_root"
 mkdir -p -- "$apt_root/apt.conf.d" "$apt_root/preferences.d" \
     "$apt_root/lists/partial" "$apt_root/archives/partial"
 touch -- "$apt_root/status"
@@ -33,8 +47,7 @@ for suite in bionic bionic-updates bionic-security; do
 done > "$apt_root/sources.list"
 
 APT_CONFIG="$apt_root/apt.conf" apt-get update
-APT_CONFIG="$apt_root/apt.conf" apt-get --yes --download-only --no-install-recommends \
-    install libboost-all-dev libconsole-bridge-dev libopencv-dev
+APT_CONFIG="$apt_root/apt.conf" apt-get --yes --download-only --no-install-recommends install -- "$@"
 mv -- "$apt_root/archives/"*.deb "$output_dir/"
 
 printf 'Downloads saved to %s\n' "$output_dir"
