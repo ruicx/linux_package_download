@@ -2,10 +2,30 @@
 [CmdletBinding()]
 param(
     [string[]] $Packages = @(),
-    [string] $OutputDirectory = (Join-Path $PSScriptRoot 'downloads')
+    [string] $OutputDirectory = (Join-Path $PSScriptRoot 'downloads'),
+    [ValidateSet('ubuntu', 'openeuler')]
+    [string] $Distribution = 'ubuntu',
+    [string] $Release,
+    [string] $Architecture = 'arm64',
+    [string] $PackageFile
 )
 
 $ErrorActionPreference = 'Stop'
+
+$downloadArgs = @('--distribution', $Distribution.ToLowerInvariant(), '--architecture', $Architecture)
+if ($PSBoundParameters.ContainsKey('Release')) {
+    $downloadArgs += @('--release', $Release)
+}
+
+$mountArgs = @()
+if ($PSBoundParameters.ContainsKey('PackageFile')) {
+    $manifest = Get-Item -LiteralPath $PackageFile
+    if ($manifest -isnot [IO.FileInfo]) {
+        throw "Package list must be a file: $PackageFile"
+    }
+    $mountArgs = @('--volume', "$($manifest.FullName):/tmp/package-list.txt:ro")
+    $downloadArgs += @('--package-file', '/tmp/package-list.txt')
+}
 
 $dockerCommand = Get-Command docker.exe -CommandType Application -ErrorAction SilentlyContinue
 if ($dockerCommand) {
@@ -26,5 +46,5 @@ $image = 'deb-download:local'
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 [IO.Directory]::CreateDirectory($outputRoot) | Out-Null
-& $docker run --rm --volume "${outputRoot}:/downloads" $image @Packages
+& $docker run --rm --volume "${outputRoot}:/downloads" @mountArgs $image @downloadArgs -- @Packages
 exit $LASTEXITCODE
